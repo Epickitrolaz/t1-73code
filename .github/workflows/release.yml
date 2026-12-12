@@ -78,3 +78,4 @@ jobs:
             dist/t3-x86_64-unknown-linux-musl
             dist/t3-aarch64-unknown-linux-musl
             dist/SHA256SUMS
+            install.sh

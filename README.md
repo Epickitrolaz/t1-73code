@@ -69,13 +69,13 @@ This is a focused reimplementation, not a byte-for-byte port:
 The Pi Zero 2 W never compiles anything. Release binaries are static musl builds for **aarch64** and **x86_64**.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Epickitrolaz/t1-73code/main/install.sh | sh
+curl -fsSL https://github.com/Epickitrolaz/t1-73code/releases/latest/download/install.sh | sh
 ```
 
 With a systemd service:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Epickitrolaz/t1-73code/main/install.sh \
+curl -fsSL https://github.com/Epickitrolaz/t1-73code/releases/latest/download/install.sh \
   | sh -s -- --service --lan
 ```
 

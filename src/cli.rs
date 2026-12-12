@@ -601,8 +601,8 @@ async fn run_status(config: Config, args: StatusArgs) -> Result<()> {
             "environmentId": env_id,
             "environmentName": env_name,
             "serverVersion": VERSION,
-            "url": format!("http://{host}:{}/?token={token}", config.port),
-            "localUrl": format!("http://127.0.0.1:{}/?token={token}", config.port),
+            "url": format!("http://{host}:{}/", config.port),
+            "localUrl": format!("http://127.0.0.1:{}/", config.port),
             "host": config.host,
             "port": config.port,
             "lan": config.lan,
@@ -616,10 +616,11 @@ async fn run_status(config: Config, args: StatusArgs) -> Result<()> {
         return Ok(());
     }
     println!("environment   {env_name} ({env_id})");
-    println!("local         http://127.0.0.1:{}/?token={token}", config.port);
+    println!("local         http://127.0.0.1:{}/", config.port);
     if config.lan {
-        println!("lan           http://{host}:{}/?token={token}", config.port);
+        println!("lan           http://{host}:{}/", config.port);
     }
+    println!("pair          t3 pair   (prints a scoped token URL)");
     match &tunnel {
         Some(t) => println!("tunnel        {} ({})", t.url, t.provider),
         None => println!("tunnel        off"),
