@@ -328,6 +328,12 @@ docker run --rm -v "$PWD":/home/rust/src -w /home/rust/src \
   cargo build --release --target x86_64-unknown-linux-musl
 ```
 
+Local release build (same images as CI):
+
+```sh
+./scripts/build-release.sh
+```
+
 The GitHub Actions workflow at `.github/workflows/release.yml` builds both targets on a tag and publishes them with `SHA256SUMS`.
 
 Project layout:
