@@ -4,6 +4,7 @@
 //! `status`, `pair`, `service`, `doctor`, `update`, `thread`, `project`,
 //! `provider`, `auth`, `environment`) so muscle memory carries over.
 
+use crate::acp_server::AcpBridgeArgs;
 use crate::app::AppState;
 use crate::config::{Config, Store};
 use crate::httpclient::LocalClient;
@@ -94,6 +95,8 @@ pub enum Command {
     Tunnel,
     /// Open a directory as a project in the running environment
     App { path: Option<PathBuf> },
+    /// Run this host as an ACP agent over stdio for an official T3 Code host
+    AcpBridge(AcpBridgeArgs),
 }
 
 #[derive(Args, Debug, Default)]
@@ -395,6 +398,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             }
             serve_with_state(state, true, args.connect).await
         }
+        Command::AcpBridge(args) => crate::acp_server::run(args, config.base_dir.clone()).await,
         Command::App { path } => {
             let state = load_state(&config)?;
             let path = path.unwrap_or(std::env::current_dir()?);

@@ -131,6 +131,8 @@ jobs:
             ```
 
             `t3 connect` now downloads a pinned, SHA-256-verified cloudflared binary automatically.
+
+            `t3 acp-bridge` lets an official T3 Code host (with T3 Connect) use the Pi as a low-memory ACP provider over SSH.
           files: |
             dist/t3-x86_64-unknown-linux-musl
             dist/t3-aarch64-unknown-linux-musl

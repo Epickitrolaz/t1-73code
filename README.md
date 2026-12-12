@@ -53,6 +53,7 @@ Design choices that keep the server small:
 | Pi harness (`pi --mode rpc`) | ✅ |
 | Antigravity harness (`agy acp`, ACP client) | ✅ |
 | Generic ACP agent (`acp` provider) | ✅ |
+| `t3 acp-bridge` for an official T3 Code host / T3 Connect | ✅ |
 | ACP `initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel` / `session/update` / `session/request_permission` / `fs/*` | ✅ |
 | Stop / cancel a running turn (whole process group) | ✅ |
 | systemd user service with memory cap | ✅ |
@@ -145,6 +146,93 @@ t3 thread stop <thread-id>
 The browser UI at `/?token=…` is a single static HTML document served from the binary. It lists providers, launches threads, streams messages/tool events, and supports stop/delete.
 
 ---
+
+## Using the official T3 Code app / T3 Connect
+
+T3 Connect is **not a generic tunnel**. It is a hosted relay plus the official
+server protocol (Effect RPC, DPoP-bound sessions, and the full T3 contracts).
+A third-party server cannot simply register itself in your T3 account, and the
+official server is far too large for a Pi Zero 2 W (it measured ~545 MB RSS in
+this development environment).
+
+The workable architecture is:
+
+```
+phone / PC ──T3 Connect──▶ official T3 Code host (PC or VPS)
+                                   │  spawns ACP over SSH
+                                   ▼
+                         Pi: t3 acp-bridge (~3 MiB)
+                                   │
+                                   ├─ codex exec  ─┐
+                                   ├─ claude -p    │ one-shot, exits per turn
+                                   ├─ pi --mode rpc│
+                                   └─ agy acp     ─┘
+```
+
+The official host owns T3 Connect, projects, worktrees, diffs, notifications
+and mobile access. The Pi only runs the bridge and the agent CLI for the
+duration of a turn.
+
+### Setup
+
+1. On the Pi, install and sign in to the agent(s), then install `t3`:
+
+   ```sh
+   t3 provider list
+   ```
+
+2. Make sure the T3 host can SSH to the Pi non-interactively (key auth):
+
+   ```sh
+   ssh pi@raspberrypi.local /home/pi/.local/bin/t3 --version
+   ```
+
+3. In the official T3 Code app on the host:
+   **Settings → Providers → Add provider → Show more → Local ACP command**
+
+   - Executable: `ssh`
+   - Arguments (one per row, no shell expansion):
+
+     ```text
+     pi@raspberrypi.local
+     /home/pi/.local/bin/t3
+     acp-bridge
+     --harness
+     codex
+     --cwd
+     /home/pi/code
+     ```
+
+   - Display name: `Pi (Codex)`
+
+   Repeat with `--harness claude`, `--harness pi`, or `--harness antigravity`
+   for other providers. Optional: `--model <id>` and
+   `--permission-mode supervised|auto-accept-edits|auto|full-access`.
+
+4. Turn on T3 Connect on that host as usual, then open the host from your PC,
+   phone, or `app.t3.codes`. Threads using the `Pi (Codex)` provider run the
+   agent on the Pi.
+
+The bridge loads the Pi's `~/.t3/userdata/state.json`, so binaries configured
+with `t3 provider set codex --command …` are honoured. It also reads the usual
+`T3_CODEX_BIN`, `T3_CLAUDE_BIN`, `T3_PI_BIN`, and `T3_AGY_BIN` overrides.
+
+### Trade-offs
+
+- The **official host must stay online** for T3 Connect to work; the Pi can
+  sleep only if you stop using it.
+- The host's project/worktree/diff/PR views operate on the **host**. The agent
+  edits `--cwd` on the Pi. If you want the official diff view to show those
+  edits, mount the Pi directory on the host (SSHFS), keep the repo in sync, or
+  use the Pi's own web UI for agent control.
+- The bridge is a standard ACP agent, so it also works from any other ACP
+  client, not just T3 Code.
+- Provider session ids are kept in memory for the life of the bridge process;
+  if the host restarts the ACP process, the next turn starts a fresh native
+  provider session (the chat transcript is still on the T3 host).
+
+If you do not need the official app, the standalone `t3 serve` + Pair URL or
+Tailscale route remains the simplest Pi-only setup.
 
 ## Providers, launched the memory-light way
 
@@ -298,6 +386,7 @@ t3 project add|list
 t3 provider list|set
 t3 auth pairing|session
 t3 environment name|link
+t3 acp-bridge [--harness …] [--cwd …]   ACP agent for an official T3 host
 t3 version
 ```
 
@@ -367,6 +456,7 @@ src/app.rs           orchestration, threads, event bus
 src/harness/         native + ACP adapters
 src/server/          axum HTTP, WebSocket JSON-RPC, MCP, dashboard
 src/cloudflared.rs   pinned cloudflared download + checksum
+src/acp_server.rs    ACP server bridge for official T3 hosts
 src/tunnel.rs        cloudflared / custom tunnel
 src/service.rs       systemd user unit
 install.sh           no-compile installer for the Pi

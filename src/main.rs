@@ -1,5 +1,6 @@
 //! t1.73code — a memory-frugal T3 Code environment server.
 
+mod acp_server;
 mod app;
 mod cli;
 mod cloudflared;

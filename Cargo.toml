@@ -1,6 +1,6 @@
 [package]
 name = "t1-73code"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.80"
 description = "A memory-frugal, Rust reimplementation of the T3 Code environment server for the Raspberry Pi Zero 2 W"
