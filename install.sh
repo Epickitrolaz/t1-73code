@@ -115,9 +115,10 @@ if [ "$WANT_SERVICE" -eq 1 ]; then
 else
   echo
   echo "Next steps:"
-  echo "  t3 serve --lan          # run in the foreground"
+  echo "  t3 serve                # run in the foreground (binds 0.0.0.0)"
   echo "  t3 service install      # run on boot"
   echo "  t3 pair                 # pairing URL for a client"
+  echo "  t3 connect              # public tunnel (installs cloudflared)"
   echo
   echo "Install at least one agent (Codex, Claude Code, Antigravity, Pi) and sign in on this host."
 fi
