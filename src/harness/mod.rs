@@ -56,7 +56,9 @@ pub enum AgentEvent {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
     },
-    Done { text: String },
+    Done {
+        text: String,
+    },
     Error(String),
 }
 
@@ -188,7 +190,6 @@ pub async fn run_turn(
     native::run(req, tx, cancel).await
 }
 
-
 pub fn text_of(v: &Value) -> Option<String> {
     if let Some(s) = v.as_str() {
         return Some(s.to_string());
@@ -209,13 +210,8 @@ pub fn text_of(v: &Value) -> Option<String> {
     v.get("text")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .or_else(|| {
-            v.get("content")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
+        .or_else(|| v.get("content").and_then(Value::as_str).map(str::to_string))
 }
-
 
 pub async fn send_event(tx: &mpsc::Sender<AgentEvent>, event: AgentEvent) {
     let _ = tx.send(event).await;

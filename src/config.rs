@@ -21,15 +21,25 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn new(base_dir: Option<PathBuf>, host: Option<String>, port: Option<u16>, lan: bool) -> Self {
+    pub fn new(
+        base_dir: Option<PathBuf>,
+        host: Option<String>,
+        port: Option<u16>,
+        lan: bool,
+    ) -> Self {
         let base_dir = base_dir.unwrap_or_else(default_base_dir);
         let data_dir = base_dir.join("userdata");
         let log_dir = base_dir.join("logs");
+        // The server is a remote-control plane: bind all interfaces by default
+        // (token-authenticated), like upstream T3. Pass --host 127.0.0.1 to
+        // restrict it to loopback.
+        let host = host.unwrap_or_else(|| "0.0.0.0".into());
+        let lan = lan || host == "0.0.0.0" || host == "::";
         Self {
             base_dir,
             data_dir,
             log_dir,
-            host: host.unwrap_or_else(|| if lan { "0.0.0.0".into() } else { "127.0.0.1".into() }),
+            host,
             port: port.unwrap_or_else(default_port),
             lan,
         }
@@ -49,8 +59,10 @@ impl Config {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.base_dir, std::fs::Permissions::from_mode(0o700));
-            let _ = std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o700));
+            let _ =
+                std::fs::set_permissions(&self.base_dir, std::fs::Permissions::from_mode(0o700));
+            let _ =
+                std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o700));
             let _ = std::fs::set_permissions(&self.log_dir, std::fs::Permissions::from_mode(0o700));
         }
         Ok(())
@@ -134,7 +146,10 @@ impl Store {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&config.token_path(), std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(
+                config.token_path(),
+                std::fs::Permissions::from_mode(0o600),
+            );
         }
 
         let store = Self {
@@ -147,8 +162,7 @@ impl Store {
     }
 
     pub fn save(&self) -> Result<()> {
-        write_json(&self.config.state_path(), &self.state)
-            .context("save state.json")?;
+        write_json(&self.config.state_path(), &self.state).context("save state.json")?;
         // Another process (or our own write) changed the file; re-read the
         // auth-relevant slices on the next request.
         self.loaded_key.set(u64::MAX);
@@ -251,7 +265,6 @@ impl Store {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,7 +282,10 @@ mod tests {
         let (_s, token) = cli.add_session("paired", vec!["*".into()]);
         std::thread::sleep(std::time::Duration::from_millis(10));
         cli.save().unwrap();
-        assert!(server.validate(&token).is_some(), "new pairing token must be accepted");
+        assert!(
+            server.validate(&token).is_some(),
+            "new pairing token must be accepted"
+        );
         let _ = std::fs::remove_dir_all(config.base_dir);
     }
 
@@ -284,7 +300,10 @@ mod tests {
         cli.state.sessions.retain(|s| s.id != session.id);
         std::thread::sleep(std::time::Duration::from_millis(10));
         cli.save().unwrap();
-        assert!(server.validate(&token).is_none(), "revoked token must be rejected");
+        assert!(
+            server.validate(&token).is_none(),
+            "revoked token must be rejected"
+        );
         let _ = std::fs::remove_dir_all(config.base_dir);
     }
 }

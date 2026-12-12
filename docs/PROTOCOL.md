@@ -6,7 +6,7 @@ The server exposes three surfaces on one port (default `7844`):
 2. **WebSocket JSON-RPC** — `/ws` for live threads and event streaming.
 3. **MCP Streamable HTTP** — `/mcp` for outside agents.
 
-Discovery is public; everything else requires a bearer token.
+Discovery is public; everything else requires a bearer token. The server binds `0.0.0.0:7844` by default (`--host 127.0.0.1` for loopback).
 
 ```
 Authorization: Bearer <token>
@@ -43,7 +43,7 @@ deep link.
     "tunnels": true,
     "providers": ["codex", "claude", "antigravity", "pi", "acp"]
   },
-  "lan": false,
+  "lan": true,
   "tunnel": null
 }
 ```

@@ -17,6 +17,7 @@ It keeps the important parts of T3 Code — the `t3` CLI, pairing/remote access,
 | Raspberry Pi OS + base services | ~250 MiB | outside our control |
 | One agent harness (Node) | ~150 MiB | left to the harness; heap capped |
 | **t1.73code server** | **≤ 100 MiB** | **~2.5 MiB RSS idle** (measured, musl static build) |
+| cloudflared (only with `--connect`) | ~25 MiB | downloaded and pinned automatically |
 | Headroom / page cache | remainder | |
 
 Design choices that keep the server small:
@@ -26,6 +27,7 @@ Design choices that keep the server small:
 * **No background daemons per provider.** Codex and Claude run as one-shot `print`-mode processes that exit between turns. Pi exits after each RPC turn. Only Antigravity/other ACP agents are long-lived, and only while a turn runs.
 * **Small runtime.** One tokio worker thread on <900 MiB hosts, 192 KiB stacks, four blocking threads.
 * **Hard ceilings.** The systemd unit caps the whole service cgroup (server + one harness) at `MemoryHigh=320M` / `MemoryMax=450M`, while the server process itself measured **2.5 MiB RSS** idle on the release build. Node CLIs get `NODE_OPTIONS=--max-old-space-size=64`, and `childMemoryLimitMb` optionally applies `RLIMIT_AS` to non-Node agents.
+* **LAN-first by default.** The server binds `0.0.0.0:7844` out of the box (`--host 127.0.0.1` restricts it) and every request needs a pairing token.
 * **One concurrent turn by default.** A second turn is rejected instead of swapping the Pi to death.
 * **Streaming, not buffering.** Output is forwarded over WebSocket as it arrives; only the final assistant message and a bounded event tail are persisted.
 
@@ -42,7 +44,7 @@ Design choices that keep the server small:
 | Environment discovery (`/.well-known/t3/environment`) | ✅ |
 | Pairing tokens, scoped sessions, bearer auth | ✅ |
 | LAN access + `t3 pair` / `t3code://` deep link | ✅ |
-| Public remote access without port forwarding | ✅ via **cloudflared** quick tunnel or `T3CODE_TUNNEL_CMD` |
+| Public remote access without port forwarding | ✅ via **cloudflared** (auto-installed, pinned, SHA-256 verified) or `T3CODE_TUNNEL_CMD` |
 | Codex harness (native, no daemon) | ✅ |
 | Claude Code harness (native, one-shot, resumable) | ✅ |
 | Pi harness (`pi --mode rpc`) | ✅ |
@@ -122,12 +124,12 @@ Node-based harnesses need Node 22+ on PATH. On a 512 MiB host, use zram or a sma
 # 1. run in the foreground, open the browser UI
 t3
 
-# 2. or run headless and print a pairing URL
-t3 serve --lan
+# 2. or run headless and print a pairing URL (binds 0.0.0.0:7844 by default)
+t3 serve
 t3 pair
 
 # 3. run on boot
-t3 service install --lan --connect   # --connect adds a public tunnel
+t3 service install --connect   # --connect adds a public tunnel
 
 # 4. drive it from the host
 t3 thread start --prompt "fix the failing test" --harness codex --cwd ~/code/app
@@ -179,21 +181,24 @@ When the server runs as root, Claude Code is launched with `IS_SANDBOX=1` so its
 ### LAN / Tailscale
 
 ```sh
-t3 serve --lan          # binds 0.0.0.0:7844
+t3 serve                # binds 0.0.0.0:7844 by default
 t3 pair                 # prints http://<lan-ip>:7844/?token=… and t3code://pair?…
 ```
+
+Use `t3 serve --host 127.0.0.1` if you want loopback only. `--lan` is still accepted for compatibility but is no longer required.
 
 Pairing tokens are scoped sessions stored in `state.json`; revoke them with `t3 auth session revoke <id>`.
 
 ### Public tunnel (no port forwarding)
 
 ```sh
-t3 connect              # foreground cloudflared quick tunnel
+t3 connect              # installs cloudflared if needed, then opens a quick tunnel
+t3 connect install      # only install/verify the managed binary
 t3 up --connect --yes   # background service + tunnel
 t3 status               # prints the saved public URL
 ```
 
-`cloudflared` must be on PATH. Alternatively, any program that prints an `https://` URL works:
+`t3 connect` downloads Cloudflare’s official static binary into `<base-dir>/tools/cloudflared`, verifies the pinned SHA-256, and reuses it. The download is ~38–40 MB on disk and uses roughly 25 MB RSS while the tunnel is open. Override with `T3_CLOUDFLARED_BIN` or `T3_CLOUDFLARED_URL` (+ `T3_CLOUDFLARED_SHA256`). Alternatively, any program that prints an `https://` URL works:
 
 ```sh
 T3CODE_TUNNEL_CMD='ssh -R 80:localhost:7844 serveo.net' t3 connect
@@ -276,7 +281,7 @@ Full details: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 t3 [path]                       start + open the web app
 t3 serve [--lan] [--connect]    foreground server
 t3 up [--connect] [--lan] [--yes]  install the background service
-t3 connect [status|logout]      public tunnel
+t3 connect [status|install|uninstall|logout]  public tunnel
 t3 status [--json]              routes, tunnel, live RSS
 t3 pair [--scope …]             one-time pairing URL
 t3 service install|status|restart|uninstall|protect
@@ -334,7 +339,18 @@ Local release build (same images as CI):
 ./scripts/build-release.sh
 ```
 
-The GitHub Actions workflow at `.github/workflows/release.yml` builds both targets on a tag and publishes them with `SHA256SUMS`.
+CI and releases:
+
+* `.github/workflows/ci.yml` runs on every push to `main` and every PR: `cargo fmt --check`, `cargo clippy -D warnings`, unit tests, the end-to-end smoke test, and static musl builds for both targets.
+* `.github/workflows/release.yml` runs on a `v*` tag (or manual dispatch): re-runs the checks, verifies the tag matches `Cargo.toml`, builds both static binaries, writes `SHA256SUMS`, and publishes the GitHub release with `install.sh`.
+
+To cut a release:
+
+```sh
+# bump version in Cargo.toml, commit, then
+git tag v0.1.1
+git push origin v0.1.1
+```
 
 Project layout:
 
@@ -345,6 +361,7 @@ src/config.rs        paths + JSON state store
 src/app.rs           orchestration, threads, event bus
 src/harness/         native + ACP adapters
 src/server/          axum HTTP, WebSocket JSON-RPC, MCP, dashboard
+src/cloudflared.rs   pinned cloudflared download + checksum
 src/tunnel.rs        cloudflared / custom tunnel
 src/service.rs       systemd user unit
 install.sh           no-compile installer for the Pi
@@ -358,6 +375,7 @@ install.sh           no-compile installer for the Pi
 * Pairing creates a **separate** scoped session token; revoke it with `t3 auth session revoke`.
 * The server has full access to the service user’s filesystem. Run it as a dedicated user, not root.
 * `full-access` auto-approves tool calls, exactly like Codex’s bypass flag. Use `supervised` when a harness supports it and you can watch the turn.
+* The server listens on all interfaces by default. Every route except discovery/health requires the bearer token, but treat LAN access as a security boundary; use `--host 127.0.0.1` or a firewall when you do not need remote access.
 * A public tunnel exposes the server to the internet; the bearer token is the only gate. Prefer Tailscale or LAN when possible.
 * Report security issues privately rather than opening a public issue.
 

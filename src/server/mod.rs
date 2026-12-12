@@ -168,10 +168,7 @@ async fn api_providers(State(state): State<Arc<AppState>>) -> Response {
     rpc_response(state, "provider.list", json!({ "refresh": refresh })).await
 }
 
-async fn api_provider_set(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn api_provider_set(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
     rpc_response(state, "provider.set", body).await
 }
 
@@ -186,10 +183,7 @@ async fn api_projects(State(state): State<Arc<AppState>>) -> Response {
     rpc_response(state, "project.list", json!({})).await
 }
 
-async fn api_project_add(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn api_project_add(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
     rpc_response(state, "project.add", body).await
 }
 
@@ -204,17 +198,11 @@ async fn api_thread_launch(
     rpc_response(state, "thread.launch", body).await
 }
 
-async fn api_thread_read(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn api_thread_read(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
     rpc_response(state, "thread.read", json!({ "threadId": id })).await
 }
 
-async fn api_thread_delete(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn api_thread_delete(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
     rpc_response(state, "thread.delete", json!({ "threadId": id })).await
 }
 
@@ -229,10 +217,7 @@ async fn api_thread_send(
     rpc_response(state, "thread.send", body).await
 }
 
-async fn api_thread_stop(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-) -> Response {
+async fn api_thread_stop(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
     rpc_response(state, "thread.stop", json!({ "threadId": id })).await
 }
 
@@ -302,7 +287,7 @@ async fn ws_loop(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             _ = tokio::time::sleep(Duration::from_secs(30)) => {
-                if sender.send(Message::Ping(Vec::new().into())).await.is_err() {
+                if sender.send(Message::Ping(Vec::new())).await.is_err() {
                     break;
                 }
             }

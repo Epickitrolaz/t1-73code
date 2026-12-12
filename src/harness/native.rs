@@ -4,7 +4,9 @@
 //! output, then the process exits. Follow-up turns resume by provider session
 //! id, which is what keeps the Pi Zero 2 W inside its memory budget.
 
-use super::{drain_stderr, send_event, spawn_child, terminate_child, AgentEvent, Cancel, TurnRequest};
+use super::{
+    drain_stderr, send_event, spawn_child, terminate_child, AgentEvent, Cancel, TurnRequest,
+};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -36,11 +38,7 @@ fn permission_args(mode: &str) -> Vec<String> {
     }
 }
 
-async fn run_codex(
-    req: TurnRequest,
-    tx: mpsc::Sender<AgentEvent>,
-    cancel: Cancel,
-) -> Result<()> {
+async fn run_codex(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) -> Result<()> {
     let mut args: Vec<String> = vec![
         "exec".into(),
         "--json".into(),
@@ -48,7 +46,11 @@ async fn run_codex(
         "-C".into(),
         req.cwd.to_string_lossy().to_string(),
     ];
-    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty() && *m != "default") {
+    if let Some(model) = req
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
+    {
         args.push("-m".into());
         args.push(model.to_string());
     }
@@ -119,7 +121,9 @@ async fn run_codex(
                             .and_then(Value::as_str)
                             .unwrap_or("command");
                         let status = if completed {
-                            item.get("status").and_then(Value::as_str).unwrap_or("completed")
+                            item.get("status")
+                                .and_then(Value::as_str)
+                                .unwrap_or("completed")
                         } else {
                             "running"
                         };
@@ -154,10 +158,7 @@ async fn run_codex(
                         .await;
                     }
                     "mcp_tool_call" => {
-                        let name = item
-                            .get("tool")
-                            .and_then(Value::as_str)
-                            .unwrap_or("mcp");
+                        let name = item.get("tool").and_then(Value::as_str).unwrap_or("mcp");
                         send_event(
                             &tx,
                             AgentEvent::Tool {
@@ -245,8 +246,7 @@ async fn run_claude(
     // it already runs in a sandbox. The service user is the sandbox here.
     #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
-        req.env
-            .insert("IS_SANDBOX".to_string(), "1".to_string());
+        req.env.insert("IS_SANDBOX".to_string(), "1".to_string());
     }
     let mut args: Vec<String> = vec![
         "-p".into(),
@@ -254,7 +254,11 @@ async fn run_claude(
         "stream-json".into(),
         "--verbose".into(),
     ];
-    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty() && *m != "default") {
+    if let Some(model) = req
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
+    {
         args.push("--model".into());
         args.push(model.to_string());
     }
@@ -330,10 +334,7 @@ async fn run_claude(
                             }
                         }
                         "tool_use" => {
-                            let name = block
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or("tool");
+                            let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
                             send_event(
                                 &tx,
                                 AgentEvent::Tool {
@@ -363,17 +364,15 @@ async fn run_claude(
                     .unwrap_or_default();
                 for block in content {
                     if block.get("type").and_then(Value::as_str) == Some("tool_result") {
-                        let output = block
-                            .get("content")
-                            .and_then(|c| {
-                                c.as_str().map(str::to_string).or_else(|| {
-                                    c.as_array().and_then(|arr| {
-                                        arr.iter()
-                                            .find_map(|x| x.get("text").and_then(Value::as_str))
-                                            .map(str::to_string)
-                                    })
+                        let output = block.get("content").and_then(|c| {
+                            c.as_str().map(str::to_string).or_else(|| {
+                                c.as_array().and_then(|arr| {
+                                    arr.iter()
+                                        .find_map(|x| x.get("text").and_then(Value::as_str))
+                                        .map(str::to_string)
                                 })
-                            });
+                            })
+                        });
                         send_event(
                             &tx,
                             AgentEvent::Tool {
@@ -470,7 +469,11 @@ async fn run_pi(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) 
         extra.push("--session".to_string());
         extra.push(session.to_string());
     }
-    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty() && *m != "default") {
+    if let Some(model) = req
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
+    {
         extra.push("--model".to_string());
         extra.push(model.to_string());
     }
@@ -509,7 +512,10 @@ async fn run_pi(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) 
         let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
         match kind {
             "message_update" => {
-                let delta = value.get("assistantMessageEvent").cloned().unwrap_or(Value::Null);
+                let delta = value
+                    .get("assistantMessageEvent")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 match delta.get("type").and_then(Value::as_str).unwrap_or("") {
                     "text_delta" => {
                         if let Some(d) = delta.get("delta").and_then(Value::as_str) {
@@ -567,7 +573,7 @@ async fn run_pi(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) 
                         input: Value::Null,
                         output: value
                             .get("result")
-                            .and_then(|r| super::text_of(r))
+                            .and_then(super::text_of)
                             .map(|s| crate::util::truncate(&s, 2000)),
                     },
                 )
@@ -610,7 +616,11 @@ async fn run_pi(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) 
     if settled && !cancel.is_cancelled() {
         // Ask Pi where its native session lives so the next turn can resume it.
         let probe = json!({ "id": "2", "type": "get_state" });
-        if stdin.write_all(format!("{}\n", probe).as_bytes()).await.is_ok() {
+        if stdin
+            .write_all(format!("{}\n", probe).as_bytes())
+            .await
+            .is_ok()
+        {
             let _ = stdin.flush().await;
             while let Ok(Ok(Some(line))) =
                 tokio::time::timeout(Duration::from_millis(700), lines.next_line()).await
@@ -661,4 +671,3 @@ async fn run_pi(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel) 
     send_event(&tx, AgentEvent::Done { text }).await;
     Ok(())
 }
-

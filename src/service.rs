@@ -18,6 +18,8 @@ pub fn install(config: &Config, connect: bool, lan: bool) -> Result<()> {
         config.base_dir.to_string_lossy().to_string(),
         "--port".to_string(),
         config.port.to_string(),
+        "--host".to_string(),
+        config.host.clone(),
     ];
     if lan || config.lan {
         args.push("--lan".into());
@@ -36,8 +38,7 @@ pub fn install(config: &Config, connect: bool, lan: bool) -> Result<()> {
     // The service cgroup contains the server *and* its harness children. The
     // 100 MiB budget is for the server process; the unit cap is a safety net for
     // the whole turn. Override with T3_SERVICE_MEMORY_MAX / _HIGH (empty = omit).
-    let memory_high =
-        std::env::var("T3_SERVICE_MEMORY_HIGH").unwrap_or_else(|_| "320M".into());
+    let memory_high = std::env::var("T3_SERVICE_MEMORY_HIGH").unwrap_or_else(|_| "320M".into());
     let memory_max = std::env::var("T3_SERVICE_MEMORY_MAX").unwrap_or_else(|_| "450M".into());
     let memory_lines = format!(
         "{}{}",
@@ -79,7 +80,9 @@ pub fn install(config: &Config, connect: bool, lan: bool) -> Result<()> {
 
     if which("systemctl").is_none() {
         println!("systemctl not found; unit written but not enabled.");
-        println!("Copy it to a systemd user unit on the host and run: systemctl --user enable --now t3");
+        println!(
+            "Copy it to a systemd user unit on the host and run: systemctl --user enable --now t3"
+        );
         return Ok(());
     }
     run_systemctl(&["daemon-reload"])?;
@@ -91,7 +94,10 @@ pub fn install(config: &Config, connect: bool, lan: bool) -> Result<()> {
             println!("Service enabled and started.");
         }
         Ok(status) => {
-            println!("systemctl exited with {status}. The unit is installed at {}", path.display());
+            println!(
+                "systemctl exited with {status}. The unit is installed at {}",
+                path.display()
+            );
             println!("If this is a headless host, run: sudo loginctl enable-linger $USER");
         }
         Err(e) => println!("could not run systemctl: {e}"),

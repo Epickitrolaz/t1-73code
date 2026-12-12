@@ -7,25 +7,53 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (for example v0.1.0)"
+        description: "Release tag (for example v0.1.1)"
         required: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   check:
+    name: verify source
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo check --all-targets
-      - run: cargo test
-      - run: cargo build
-      - run: ./tests/smoke.sh ./target/debug/t3
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify tag matches Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ "v$version" != "$RELEASE_TAG" ]; then
+            echo "::error::tag $RELEASE_TAG does not match Cargo.toml version v$version"
+            exit 1
+          fi
+          echo "Releasing v$version"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test
+      - name: Debug build
+        run: cargo build
+      - name: End-to-end smoke test
+        run: ./tests/smoke.sh ./target/debug/t3
 
   build:
+    name: static ${{ matrix.target }}
     needs: check
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -34,13 +62,21 @@ jobs:
             image: x86_64-musl
           - target: aarch64-unknown-linux-musl
             image: aarch64-musl
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Cache cargo target
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: musl-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            musl-${{ matrix.target }}-
       - name: Build static binary
         run: |
           docker run --rm \
-            -v "$PWD":/home/rust/src:z \
+            -v "$PWD":/home/rust/src \
             -w /home/rust/src \
             "messense/rust-musl-cross:${{ matrix.image }}" \
             cargo build --release --target "${{ matrix.target }}"
@@ -49,6 +85,7 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/t3" "dist/t3-${{ matrix.target }}"
           chmod 755 "dist/t3-${{ matrix.target }}"
+          file "dist/t3-${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
           name: t3-${{ matrix.target }}
@@ -56,9 +93,13 @@ jobs:
           if-no-files-found: error
 
   release:
+    name: publish release
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -68,12 +109,28 @@ jobs:
           cd dist
           sha256sum t3-* > SHA256SUMS
           cat SHA256SUMS
-      - name: Publish release
+      - name: Publish
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: t1.73code ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
+          body: |
+            Static musl builds for Raspberry Pi Zero 2 W (ARM64) and x86_64 Linux.
+
+            Install without compiling on the Pi:
+
+            ```sh
+            curl -fsSL https://github.com/Epickitrolaz/t1-73code/releases/latest/download/install.sh | sh
+            ```
+
+            With a background service and LAN access:
+
+            ```sh
+            curl -fsSL https://github.com/Epickitrolaz/t1-73code/releases/latest/download/install.sh | sh -s -- --service --lan
+            ```
+
+            `t3 connect` now downloads a pinned, SHA-256-verified cloudflared binary automatically.
           files: |
             dist/t3-x86_64-unknown-linux-musl
             dist/t3-aarch64-unknown-linux-musl

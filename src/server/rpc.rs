@@ -34,7 +34,10 @@ pub async fn handle(state: &Arc<AppState>, method: &str, params: Value) -> Resul
         }
         "environment.descriptor" | "descriptor" => state.descriptor().await.pipe_ok(),
         "environment.name" => {
-            let name = params.get("name").and_then(Value::as_str).map(str::to_string);
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             state.set_environment_name(name).await;
             state.descriptor().await.pipe_ok()
         }
@@ -44,7 +47,10 @@ pub async fn handle(state: &Arc<AppState>, method: &str, params: Value) -> Resul
                 .get("path")
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow!("path is required"))?;
-            let name = params.get("name").and_then(Value::as_str).map(str::to_string);
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let project = state.add_project(path, name).await?;
             Ok(json!({ "project": project }))
         }
@@ -154,7 +160,10 @@ pub async fn handle(state: &Arc<AppState>, method: &str, params: Value) -> Resul
             Ok(json!({ "ok": true }))
         }
         "orchestration.dispatchCommand" => {
-            let payload = params.get("command").cloned().unwrap_or_else(|| params.clone());
+            let payload = params
+                .get("command")
+                .cloned()
+                .unwrap_or_else(|| params.clone());
             let kind = payload
                 .get("type")
                 .and_then(Value::as_str)
@@ -189,9 +198,8 @@ pub async fn handle(state: &Arc<AppState>, method: &str, params: Value) -> Resul
                     Ok(json!({ "removed": state.delete_thread(id).await }))
                 }
                 "thread.launch" => {
-                    let input: LaunchThread = serde_json::from_value(
-                        payload.get("input").cloned().unwrap_or(payload),
-                    )?;
+                    let input: LaunchThread =
+                        serde_json::from_value(payload.get("input").cloned().unwrap_or(payload))?;
                     Ok(json!({ "thread": state.launch(input).await? }))
                 }
                 other => Err(anyhow!("unsupported command `{other}`")),

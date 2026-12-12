@@ -136,12 +136,7 @@ impl AppState {
             updated_at: now,
         };
         let mut store = self.store.lock().await;
-        if let Some(existing) = store
-            .state
-            .projects
-            .iter()
-            .find(|p| p.path == project.path)
-        {
+        if let Some(existing) = store.state.projects.iter().find(|p| p.path == project.path) {
             return Ok(existing.clone());
         }
         store.state.projects.push(project.clone());
@@ -228,18 +223,26 @@ impl AppState {
             .cwd
             .clone()
             .or(project_path)
-            .unwrap_or_else(|| std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| ".".into()))
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| ".".into())
+            })
             .to_string();
 
         let now = now_secs();
-        let title = input.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
-            let first = prompt.lines().next().unwrap_or("").trim();
-            if first.is_empty() {
-                "New thread".into()
-            } else {
-                truncate(first, 80)
-            }
-        });
+        let title = input
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| {
+                let first = prompt.lines().next().unwrap_or("").trim();
+                if first.is_empty() {
+                    "New thread".into()
+                } else {
+                    truncate(first, 80)
+                }
+            });
 
         let mut thread = Thread {
             id: format!("thr_{}", random_hex(10)),
@@ -275,8 +278,13 @@ impl AppState {
             let _ = store.save();
         }
 
-        self.publish(&thread.id, "thread.created", json!({ "threadId": thread.id }), false)
-            .await;
+        self.publish(
+            &thread.id,
+            "thread.created",
+            json!({ "threadId": thread.id }),
+            false,
+        )
+        .await;
 
         if !prompt.trim().is_empty() {
             self.spawn_turn(&thread, prompt).await;
@@ -311,13 +319,8 @@ impl AppState {
             }
             let _ = store.save();
         }
-        self.publish(
-            thread_id,
-            "message.user",
-            json!({ "text": text }),
-            false,
-        )
-        .await;
+        self.publish(thread_id, "message.user", json!({ "text": text }), false)
+            .await;
         let thread = self
             .get_thread(thread_id)
             .await
@@ -427,12 +430,22 @@ impl AppState {
                     AgentEvent::Text(text) => {
                         assistant.push_str(&text);
                         state
-                            .publish(&thread_id, "message.delta", json!({ "text": text, "role": "assistant" }), false)
+                            .publish(
+                                &thread_id,
+                                "message.delta",
+                                json!({ "text": text, "role": "assistant" }),
+                                false,
+                            )
                             .await;
                     }
                     AgentEvent::Thinking(text) => {
                         state
-                            .publish(&thread_id, "message.thinking", json!({ "text": text }), false)
+                            .publish(
+                                &thread_id,
+                                "message.thinking",
+                                json!({ "text": text }),
+                                false,
+                            )
                             .await;
                     }
                     AgentEvent::Tool {
@@ -462,7 +475,12 @@ impl AppState {
                             t.provider_session_id = Some(session.clone());
                         }
                         state
-                            .publish(&thread_id, "session", json!({ "providerSessionId": session }), false)
+                            .publish(
+                                &thread_id,
+                                "session",
+                                json!({ "providerSessionId": session }),
+                                false,
+                            )
                             .await;
                     }
                     AgentEvent::Usage {
@@ -516,11 +534,17 @@ impl AppState {
                             harness: Some(t.harness.clone()),
                         });
                     }
-                    t.status = if failure.is_some() { "error".into() } else { "idle".into() };
+                    t.status = if failure.is_some() {
+                        "error".into()
+                    } else {
+                        "idle".into()
+                    };
                     t.error = failure.clone();
                     t.updated_at = now_secs();
                 }
-                state.seq.store(state.seq.load(Ordering::Relaxed), Ordering::Relaxed);
+                state
+                    .seq
+                    .store(state.seq.load(Ordering::Relaxed), Ordering::Relaxed);
                 let _ = store.save();
             }
             state.runs.lock().await.remove(&thread_id);

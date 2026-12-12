@@ -34,7 +34,7 @@ impl LocalClient {
 
     pub fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value)> {
         let body_text = body
-            .map(|b| serde_json::to_string(b))
+            .map(serde_json::to_string)
             .transpose()?
             .unwrap_or_default();
         let mut request = format!(

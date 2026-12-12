@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: fmt, clippy, tests, smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test
+      - name: Debug build
+        run: cargo build
+      - name: End-to-end smoke test
+        run: ./tests/smoke.sh ./target/debug/t3
+
+  build:
+    name: static ${{ matrix.target }}
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            image: x86_64-musl
+          - target: aarch64-unknown-linux-musl
+            image: aarch64-musl
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache cargo target
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: musl-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            musl-${{ matrix.target }}-
+      - name: Build with musl-cross
+        run: |
+          docker run --rm \
+            -v "$PWD":/home/rust/src \
+            -w /home/rust/src \
+            "messense/rust-musl-cross:${{ matrix.image }}" \
+            cargo build --release --target "${{ matrix.target }}"
+      - name: Stage binary
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/t3" "dist/t3-${{ matrix.target }}"
+          chmod 755 "dist/t3-${{ matrix.target }}"
+          file "dist/t3-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t3-${{ matrix.target }}
+          path: dist/t3-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 7

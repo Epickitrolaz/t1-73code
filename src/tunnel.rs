@@ -7,7 +7,7 @@
 
 use crate::app::AppState;
 use crate::types::TunnelState;
-use crate::util::{now_secs, which};
+use crate::util::now_secs;
 use anyhow::{Context, Result};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -28,7 +28,8 @@ pub async fn run(state: Arc<AppState>) -> Result<()> {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         cmd.spawn().context("spawn T3CODE_TUNNEL_CMD")?
-    } else if let Some(path) = which("cloudflared") {
+    } else {
+        let path = crate::cloudflared::ensure(&state.config.base_dir).await?;
         let mut cmd = Command::new(path);
         cmd.arg("tunnel")
             .arg("--url")
@@ -41,12 +42,6 @@ pub async fn run(state: Arc<AppState>) -> Result<()> {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         cmd.spawn().context("spawn cloudflared")?
-    } else {
-        println!("No tunnel provider found.");
-        println!("Install cloudflared (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/),");
-        println!("or set T3CODE_TUNNEL_CMD to any command that prints a public URL.");
-        println!("LAN pairing still works: `t3 serve --lan` then `t3 pair`.");
-        return Ok(());
     };
 
     let stdout = child.stdout.take();
@@ -141,13 +136,11 @@ enum StreamKind {
 
 fn extract_url(line: &str) -> Option<String> {
     for token in line.split_whitespace() {
-        let token = token.trim_matches(|c: char| {
-            c == '"' || c == '\'' || c == ',' || c == ')' || c == '('
-        });
+        let token =
+            token.trim_matches(|c: char| c == '"' || c == '\'' || c == ',' || c == ')' || c == '(');
         if token.starts_with("https://") && token.len() > 12 {
             return Some(token.trim_end_matches('/').to_string());
         }
     }
     None
 }
-

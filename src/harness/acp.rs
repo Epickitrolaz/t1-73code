@@ -6,7 +6,9 @@
 //! ships an ACP front end (`agy acp`), and any other ACP agent can be wired in
 //! through the `acp` provider.
 
-use super::{drain_stderr, send_event, spawn_child, terminate_child, AgentEvent, Cancel, TurnRequest};
+use super::{
+    drain_stderr, send_event, spawn_child, terminate_child, AgentEvent, Cancel, TurnRequest,
+};
 use crate::types::VERSION;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -174,7 +176,11 @@ pub async fn run(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel)
             }
             Err(e) => {
                 finish(&mut child, pid, &cancel).await;
-                send_event(&tx, AgentEvent::Error(format!("ACP session/new failed: {e}"))).await;
+                send_event(
+                    &tx,
+                    AgentEvent::Error(format!("ACP session/new failed: {e}")),
+                )
+                .await;
                 return Ok(());
             }
         }
@@ -182,12 +188,20 @@ pub async fn run(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel)
 
     let Some(session_id) = session_id else {
         finish(&mut child, pid, &cancel).await;
-        send_event(&tx, AgentEvent::Error("Agent did not return a session id.".into())).await;
+        send_event(
+            &tx,
+            AgentEvent::Error("Agent did not return a session id.".into()),
+        )
+        .await;
         return Ok(());
     };
 
     // Select the requested model when the agent advertised one.
-    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty() && *m != "default") {
+    if let Some(model) = req
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
+    {
         let params = json!({ "sessionId": session_id, "modelId": model });
         match request(
             &out_tx,
@@ -229,11 +243,20 @@ pub async fn run(req: TurnRequest, tx: mpsc::Sender<AgentEvent>, cancel: Cancel)
 
     match prompt_result {
         Ok(Some(result)) => {
-            let stop = result.get("stopReason").and_then(Value::as_str).unwrap_or("");
+            let stop = result
+                .get("stopReason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if stop == "cancelled" {
                 send_event(&tx, AgentEvent::Notice("Turn stopped.".into())).await;
             } else {
-                send_event(&tx, AgentEvent::Done { text: String::new() }).await;
+                send_event(
+                    &tx,
+                    AgentEvent::Done {
+                        text: String::new(),
+                    },
+                )
+                .await;
             }
         }
         Ok(None) => {
@@ -445,7 +468,8 @@ async fn emit_update(update: &Value, ctx: &Ctx) {
                 .or_else(|| update.get("input"))
                 .cloned()
                 .unwrap_or(Value::Null);
-            let output = content_text(update.get("content")).map(|s| crate::util::truncate(&s, 4000));
+            let output =
+                content_text(update.get("content")).map(|s| crate::util::truncate(&s, 4000));
             send_event(
                 &ctx.tx,
                 AgentEvent::Tool {

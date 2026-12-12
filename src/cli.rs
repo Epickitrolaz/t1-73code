@@ -7,10 +7,8 @@
 use crate::app::AppState;
 use crate::config::{Config, Store};
 use crate::httpclient::LocalClient;
-use crate::types::{builtin_harness, all_harness_kinds, HarnessConfig, VERSION};
-use crate::util::{
-    home_dir, human_bytes, local_ip, now_secs, open_browser, random_hex, which,
-};
+use crate::types::{all_harness_kinds, builtin_harness, HarnessConfig, VERSION};
+use crate::util::{home_dir, human_bytes, local_ip, now_secs, open_browser, random_hex, which};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
@@ -95,9 +93,7 @@ pub enum Command {
     /// Run only the public tunnel for an already-running server
     Tunnel,
     /// Open a directory as a project in the running environment
-    App {
-        path: Option<PathBuf>,
-    },
+    App { path: Option<PathBuf> },
 }
 
 #[derive(Args, Debug, Default)]
@@ -158,6 +154,10 @@ pub enum ConnectCmd {
     Link { address: Option<String> },
     /// Unlink this environment
     Unlink,
+    /// Download and verify the managed cloudflared binary
+    Install,
+    /// Remove the managed cloudflared binary
+    Uninstall,
 }
 
 #[derive(Subcommand, Debug)]
@@ -404,11 +404,15 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
         Command::Up(args) => {
             let connect = args.connect;
-            let lan = if args.no_lan { false } else { args.lan || config.lan };
+            let lan = if args.no_lan {
+                false
+            } else {
+                args.lan || config.lan
+            };
             let mut config = config;
             config.lan = lan;
-            if lan {
-                config.host = "0.0.0.0".into();
+            if connect {
+                crate::cloudflared::ensure(&config.base_dir).await?;
             }
             crate::service::install(&config, connect, lan)?;
             println!();
@@ -437,8 +441,16 @@ pub async fn run(cli: Cli) -> Result<()> {
             println!("t3 {} ({})", VERSION, std::env::consts::ARCH);
             println!("server:      {}", crate::types::SERVER_NAME);
             println!("protocol:    {}", crate::types::PROTOCOL_VERSION);
-            println!("base dir:    {}", Config::new(cli.base_dir, None, None, false).base_dir.display());
-            println!("memory:      {} total", human_bytes(crate::util::total_memory_mb() * 1024 * 1024));
+            println!(
+                "base dir:    {}",
+                Config::new(cli.base_dir, None, None, false)
+                    .base_dir
+                    .display()
+            );
+            println!(
+                "memory:      {} total",
+                human_bytes(crate::util::total_memory_mb() * 1024 * 1024)
+            );
             Ok(())
         }
         Command::Thread { cmd } => run_thread(config, cmd).await,
@@ -466,11 +478,17 @@ async fn serve_with_state(state: Arc<AppState>, open: bool, connect: bool) -> Re
     } else {
         state.config.host.clone()
     };
-    let url = format!("http://{display_host}:{}/?token={}", state.config.port, token);
+    let url = format!(
+        "http://{display_host}:{}/?token={}",
+        state.config.port, token
+    );
     let service = std::env::var("T3_SERVICE").is_ok();
     println!("t1.73code {VERSION}");
     println!("environment  {env_name} ({env_id})");
-    println!("listening    http://{}:{}", state.config.host, state.config.port);
+    println!(
+        "listening    http://{}:{}",
+        state.config.host, state.config.port
+    );
     if service {
         println!("open         run `t3 pair` to get a scoped pairing URL");
         println!("token file   {}", state.config.token_path().display());
@@ -479,7 +497,11 @@ async fn serve_with_state(state: Arc<AppState>, open: bool, connect: bool) -> Re
         println!("token        {token}");
     }
     println!("state        {}", state.config.base_dir.display());
-    println!("memory       {} total, node heap {} MiB", human_bytes(crate::util::total_memory_mb() * 1024 * 1024), state.store.lock().await.state.settings.node_heap_mb);
+    println!(
+        "memory       {} total, node heap {} MiB",
+        human_bytes(crate::util::total_memory_mb() * 1024 * 1024),
+        state.store.lock().await.state.settings.node_heap_mb
+    );
     println!();
 
     if connect || std::env::var("T3_TUNNEL").ok().as_deref() == Some("1") {
@@ -516,14 +538,23 @@ async fn run_connect(config: Config, args: ConnectArgs) -> Result<()> {
             let state = load_state(&config)?;
             let (_, _, _, tunnel) = state.credentials().await;
             match tunnel {
-                Some(t) => println!("{} ({}), started {}s ago", t.url, t.provider, now_secs().saturating_sub(t.started_at)),
-                None => println!("No tunnel is saved. Run `t3 connect` or `t3 up --connect --yes`."),
+                Some(t) => println!(
+                    "{} ({}), started {}s ago",
+                    t.url,
+                    t.provider,
+                    now_secs().saturating_sub(t.started_at)
+                ),
+                None => {
+                    println!("No tunnel is saved. Run `t3 connect` or `t3 up --connect --yes`.")
+                }
             }
             Ok(())
         }
         Some(ConnectCmd::Request { cmd }) => {
             match cmd {
-                Some(ConnectRequestCmd::Status) => println!("No pending hosted request (hosted T3 Connect is not used)."),
+                Some(ConnectRequestCmd::Status) => {
+                    println!("No pending hosted request (hosted T3 Connect is not used).")
+                }
                 Some(ConnectRequestCmd::Cancel) => println!("Nothing to cancel."),
                 None => {
                     println!("Hosted T3 Connect requires the official relay and a T3 account.");
@@ -534,7 +565,9 @@ async fn run_connect(config: Config, args: ConnectArgs) -> Result<()> {
         }
         Some(ConnectCmd::Login) => {
             println!("Hosted T3 Connect sign-in is not reimplemented.");
-            println!("Use `t3 connect` for a public tunnel, or `t3 pair --tailscale` for a tailnet URL.");
+            println!(
+                "Use `t3 connect` for a public tunnel, or `t3 pair --tailscale` for a tailnet URL."
+            );
             Ok(())
         }
         Some(ConnectCmd::Logout) | Some(ConnectCmd::Unlink) => {
@@ -549,6 +582,22 @@ async fn run_connect(config: Config, args: ConnectArgs) -> Result<()> {
             println!("Peer links require the hosted T3 relay; not available in this build.");
             if let Some(address) = address {
                 println!("Requested target: {address}");
+            }
+            Ok(())
+        }
+        Some(ConnectCmd::Install) => {
+            let path = crate::cloudflared::ensure(&config.base_dir).await?;
+            println!("cloudflared: {}", path.display());
+            Ok(())
+        }
+        Some(ConnectCmd::Uninstall) => {
+            let path = crate::cloudflared::managed_path(&config.base_dir);
+            match std::fs::remove_file(&path) {
+                Ok(_) => println!("Removed {}", path.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!("No managed cloudflared at {}", path.display());
+                }
+                Err(e) => return Err(e.into()),
             }
             Ok(())
         }
@@ -581,7 +630,10 @@ async fn run_pair(config: Config, args: PairArgs) -> Result<()> {
         config.port, token, store.state.environment_id
     );
     println!();
-    println!("Share this URL like a password. Sessions are stored in {}.", config.state_path().display());
+    println!(
+        "Share this URL like a password. Sessions are stored in {}.",
+        config.state_path().display()
+    );
     Ok(())
 }
 
@@ -594,8 +646,16 @@ async fn run_status(config: Config, args: StatusArgs) -> Result<()> {
         config.host.clone()
     };
     let client = LocalClient::new(&config.host, config.port, &token)?;
-    let live = client.get("/healthz").ok().filter(|(s, _)| *s == 200).map(|(_, v)| v);
-    let status = client.get("/api/status").ok().filter(|(s, _)| *s == 200).map(|(_, v)| v);
+    let live = client
+        .get("/healthz")
+        .ok()
+        .filter(|(s, _)| *s == 200)
+        .map(|(_, v)| v);
+    let status = client
+        .get("/api/status")
+        .ok()
+        .filter(|(s, _)| *s == 200)
+        .map(|(_, v)| v);
     if args.json {
         let value = json!({
             "environmentId": env_id,
@@ -625,13 +685,30 @@ async fn run_status(config: Config, args: StatusArgs) -> Result<()> {
         Some(t) => println!("tunnel        {} ({})", t.url, t.provider),
         None => println!("tunnel        off"),
     }
-    println!("server        {}", if live.is_some() { "running" } else { "not responding" });
+    println!(
+        "server        {}",
+        if live.is_some() {
+            "running"
+        } else {
+            "not responding"
+        }
+    );
     if let Some(s) = status {
-        if let Some(mem) = s.get("memory").and_then(|m| m.get("rssKb")).and_then(Value::as_u64) {
+        if let Some(mem) = s
+            .get("memory")
+            .and_then(|m| m.get("rssKb"))
+            .and_then(Value::as_u64)
+        {
             println!("rss           {}", human_bytes(mem * 1024));
         }
-        println!("threads       {}", s.get("threads").and_then(Value::as_u64).unwrap_or(0));
-        println!("running turns {}", s.get("runningTurns").and_then(Value::as_u64).unwrap_or(0));
+        println!(
+            "threads       {}",
+            s.get("threads").and_then(Value::as_u64).unwrap_or(0)
+        );
+        println!(
+            "running turns {}",
+            s.get("runningTurns").and_then(Value::as_u64).unwrap_or(0)
+        );
     }
     println!("base dir      {}", config.base_dir.display());
     Ok(())
@@ -639,7 +716,12 @@ async fn run_status(config: Config, args: StatusArgs) -> Result<()> {
 
 async fn run_service(config: Config, cmd: ServiceCmd) -> Result<()> {
     match cmd {
-        ServiceCmd::Install { connect, lan } => crate::service::install(&config, connect, lan),
+        ServiceCmd::Install { connect, lan } => {
+            if connect {
+                crate::cloudflared::ensure(&config.base_dir).await?;
+            }
+            crate::service::install(&config, connect, lan)
+        }
         ServiceCmd::Status => crate::service::status(),
         ServiceCmd::Restart => crate::service::restart(),
         ServiceCmd::Uninstall => crate::service::uninstall(),
@@ -647,7 +729,9 @@ async fn run_service(config: Config, cmd: ServiceCmd) -> Result<()> {
             if undo {
                 println!("Service protection was not enabled; nothing to undo.");
             } else {
-                println!("Service protection is unnecessary: the generated unit uses Restart=always.");
+                println!(
+                    "Service protection is unnecessary: the generated unit uses Restart=always."
+                );
             }
             Ok(())
         }
@@ -658,12 +742,32 @@ async fn run_doctor(config: Config, args: DoctorArgs) -> Result<()> {
     let mut store = Store::open(config.clone())?;
     let state_path = config.state_path();
     let size = std::fs::metadata(&state_path).map(|m| m.len()).unwrap_or(0);
-    println!("state        {} ({})", state_path.display(), human_bytes(size));
+    println!(
+        "state        {} ({})",
+        state_path.display(),
+        human_bytes(size)
+    );
     println!("projects     {}", store.state.projects.len());
     println!("threads      {}", store.state.threads.len());
-    println!("events       {}", store.state.threads.iter().map(|t| t.events.len()).sum::<usize>());
+    println!(
+        "events       {}",
+        store
+            .state
+            .threads
+            .iter()
+            .map(|t| t.events.len())
+            .sum::<usize>()
+    );
     println!("sessions     {}", store.state.sessions.len());
-    println!("memory       {} total", human_bytes(crate::util::total_memory_mb() * 1024 * 1024));
+    println!(
+        "memory       {} total",
+        human_bytes(crate::util::total_memory_mb() * 1024 * 1024)
+    );
+    let cloudflared = crate::cloudflared::find(&config.base_dir)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "not installed (`t3 connect install`)".into());
+    println!("cloudflared  {cloudflared}");
+    println!("bind         {}:{}", config.host, config.port);
     println!("providers:");
     for kind in all_harness_kinds() {
         let h = store.state.settings.harness(kind);
@@ -708,7 +812,10 @@ async fn run_update(_config: Config, args: UpdateArgs) -> Result<()> {
         .output()
         .context("query GitHub releases")?;
     if !output.status.success() {
-        anyhow::bail!("GitHub API request failed: {}", String::from_utf8_lossy(&output.stderr));
+        anyhow::bail!(
+            "GitHub API request failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     let release: Value = serde_json::from_slice(&output.stdout)?;
     let url = release
@@ -798,7 +905,10 @@ fn run_install() -> Result<()> {
     if let Some(path) = std::env::var_os("PATH") {
         let has = std::env::split_paths(&path).any(|p| p == target_dir);
         if !has {
-            println!("Add {} to PATH (for example in ~/.profile).", target_dir.display());
+            println!(
+                "Add {} to PATH (for example in ~/.profile).",
+                target_dir.display()
+            );
         }
     }
     println!("Next: `t3 service install` to run on boot.");
@@ -807,7 +917,9 @@ fn run_install() -> Result<()> {
 
 async fn run_uninstall(args: UninstallArgs) -> Result<()> {
     if !args.yes {
-        println!("This removes ~/.local/bin/t3 and the background service, keeping ~/.t3/userdata.");
+        println!(
+            "This removes ~/.local/bin/t3 and the background service, keeping ~/.t3/userdata."
+        );
     }
     let _ = crate::service::uninstall();
     let target = home_dir().join(".local/bin/t3");
@@ -861,14 +973,24 @@ async fn run_thread(config: Config, cmd: ThreadCmd) -> Result<()> {
             });
             let (status, value) = client.post("/api/threads", &body)?;
             if status >= 400 {
-                anyhow::bail!("{}", value.get("message").and_then(Value::as_str).unwrap_or("launch failed"));
+                anyhow::bail!(
+                    "{}",
+                    value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("launch failed")
+                );
             }
             let thread = value.get("thread").cloned().unwrap_or(value);
             let id = thread.get("id").and_then(Value::as_str).unwrap_or("");
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&thread)?);
             } else {
-                println!("{}  {}", id, thread.get("title").and_then(Value::as_str).unwrap_or(""));
+                println!(
+                    "{}  {}",
+                    id,
+                    thread.get("title").and_then(Value::as_str).unwrap_or("")
+                );
             }
             if wait && !id.is_empty() {
                 wait_for_thread(&client, id)?;
@@ -889,9 +1011,18 @@ async fn run_thread(config: Config, cmd: ThreadCmd) -> Result<()> {
             Ok(())
         }
         ThreadCmd::Send { id, text, wait } => {
-            let (status, value) = client.post(&format!("/api/threads/{id}/messages"), &json!({ "text": text }))?;
+            let (status, value) = client.post(
+                &format!("/api/threads/{id}/messages"),
+                &json!({ "text": text }),
+            )?;
             if status >= 400 {
-                anyhow::bail!("{}", value.get("message").and_then(Value::as_str).unwrap_or("send failed"));
+                anyhow::bail!(
+                    "{}",
+                    value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("send failed")
+                );
             }
             println!("sent to {id}");
             if wait {
@@ -907,7 +1038,13 @@ async fn run_thread(config: Config, cmd: ThreadCmd) -> Result<()> {
         ThreadCmd::Delete { id } => {
             let (status, value) = client.delete(&format!("/api/threads/{id}"))?;
             if status >= 400 {
-                anyhow::bail!("{}", value.get("message").and_then(Value::as_str).unwrap_or("delete failed"));
+                anyhow::bail!(
+                    "{}",
+                    value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("delete failed")
+                );
             }
             println!("{}", serde_json::to_string_pretty(&value)?);
             Ok(())
@@ -933,7 +1070,11 @@ fn print_thread_list(value: &Value, as_json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(value)?);
         return Ok(());
     }
-    let threads = value.get("threads").and_then(Value::as_array).cloned().unwrap_or_default();
+    let threads = value
+        .get("threads")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     if threads.is_empty() {
         println!("No threads.");
         return Ok(());
@@ -951,7 +1092,10 @@ fn print_thread_list(value: &Value, as_json: bool) -> Result<()> {
 }
 
 fn print_thread(value: &Value) {
-    let thread = value.get("thread").cloned().unwrap_or_else(|| value.clone());
+    let thread = value
+        .get("thread")
+        .cloned()
+        .unwrap_or_else(|| value.clone());
     println!(
         "{}  [{}]  {}",
         thread.get("title").and_then(Value::as_str).unwrap_or(""),
@@ -961,7 +1105,10 @@ fn print_thread(value: &Value) {
     println!(
         "{} · {} · {}",
         thread.get("harness").and_then(Value::as_str).unwrap_or(""),
-        thread.get("model").and_then(Value::as_str).unwrap_or("default"),
+        thread
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or("default"),
         thread.get("cwd").and_then(Value::as_str).unwrap_or("")
     );
     if let Some(err) = thread.get("error").and_then(Value::as_str) {
@@ -990,7 +1137,13 @@ async fn run_project(config: Config, cmd: ProjectCmd) -> Result<()> {
                 &json!({ "path": path.to_string_lossy(), "name": name }),
             )?;
             if status >= 400 {
-                anyhow::bail!("{}", value.get("message").and_then(Value::as_str).unwrap_or("add failed"));
+                anyhow::bail!(
+                    "{}",
+                    value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("add failed")
+                );
             }
             println!("{}", serde_json::to_string_pretty(&value)?);
             Ok(())
@@ -1016,7 +1169,10 @@ async fn run_project(config: Config, cmd: ProjectCmd) -> Result<()> {
 async fn run_provider(config: Config, cmd: ProviderCmd) -> Result<()> {
     let state = load_state(&config)?;
     match cmd {
-        ProviderCmd::List { json: as_json, refresh } => {
+        ProviderCmd::List {
+            json: as_json,
+            refresh,
+        } => {
             let providers = state.providers(refresh).await;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&providers)?);
@@ -1094,7 +1250,11 @@ async fn run_auth(config: Config, cmd: AuthCmd) -> Result<()> {
     match cmd {
         AuthCmd::Pairing { cmd } => match cmd {
             PairingCmd::Create { label, scope } => {
-                let scopes = if scope.is_empty() { vec!["*".into()] } else { scope };
+                let scopes = if scope.is_empty() {
+                    vec!["*".into()]
+                } else {
+                    scope
+                };
                 new_session(&mut store, &label, scopes);
                 store.save()?;
                 Ok(())
@@ -1131,7 +1291,11 @@ async fn run_auth(config: Config, cmd: AuthCmd) -> Result<()> {
                 Ok(())
             }
             SessionCmd::Issue { label, scope } => {
-                let scopes = if scope.is_empty() { vec!["*".into()] } else { scope };
+                let scopes = if scope.is_empty() {
+                    vec!["*".into()]
+                } else {
+                    scope
+                };
                 new_session(&mut store, &label, scopes);
                 store.save()?;
                 Ok(())
@@ -1139,9 +1303,15 @@ async fn run_auth(config: Config, cmd: AuthCmd) -> Result<()> {
         },
         AuthCmd::ConnectDevice { cmd } => {
             match cmd {
-                Some(ConnectDeviceCmd::List) => println!("No hosted T3 Connect devices (not used by this build)."),
-                Some(ConnectDeviceCmd::Approve { code }) => println!("Cannot approve {code}: hosted T3 Connect is not used."),
-                Some(ConnectDeviceCmd::Revoke { code }) => println!("Cannot revoke {code}: hosted T3 Connect is not used."),
+                Some(ConnectDeviceCmd::List) => {
+                    println!("No hosted T3 Connect devices (not used by this build).")
+                }
+                Some(ConnectDeviceCmd::Approve { code }) => {
+                    println!("Cannot approve {code}: hosted T3 Connect is not used.")
+                }
+                Some(ConnectDeviceCmd::Revoke { code }) => {
+                    println!("Cannot revoke {code}: hosted T3 Connect is not used.")
+                }
                 None => println!("Hosted T3 Connect device approval is not reimplemented."),
             }
             Ok(())
@@ -1160,7 +1330,9 @@ async fn run_environment(config: Config, cmd: EnvCmd) -> Result<()> {
             Ok(())
         }
         EnvCmd::Link { address, .. } => {
-            println!("Peer environment links require the hosted T3 relay and are not reimplemented.");
+            println!(
+                "Peer environment links require the hosted T3 relay and are not reimplemented."
+            );
             if let Some(address) = address {
                 println!("Requested target: {address}");
             }

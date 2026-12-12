@@ -2,6 +2,7 @@
 
 mod app;
 mod cli;
+mod cloudflared;
 mod config;
 mod harness;
 mod httpclient;

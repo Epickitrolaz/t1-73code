@@ -30,10 +30,7 @@ async fn handle_one(state: &Arc<AppState>, message: Value) -> Option<Value> {
     let params = message.get("params").cloned().unwrap_or(Value::Null);
 
     // Notifications have no id and must not receive a response.
-    if id.is_none() {
-        return None;
-    }
-    let id = id.unwrap();
+    let id = id?;
 
     let result = match method {
         "initialize" => {
