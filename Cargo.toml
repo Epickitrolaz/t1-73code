@@ -1,0 +1,49 @@
+[package]
+name = "t1-73code"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "A memory-frugal, Rust reimplementation of the T3 Code environment server for the Raspberry Pi Zero 2 W"
+license = "MIT"
+repository = "https://github.com/Epickitrolaz/t1-73code"
+
+[[bin]]
+name = "t3"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.7", features = ["ws", "json", "tokio", "http1"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+libc = "0.2"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tower-http = { version = "0.6", features = ["cors"] }
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "process",
+  "io-util",
+  "io-std",
+  "sync",
+  "time",
+  "net",
+  "signal",
+  "fs",
+] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 0

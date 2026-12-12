@@ -1,0 +1,80 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check --all-targets
+      - run: cargo test
+      - run: cargo build
+      - run: ./tests/smoke.sh ./target/debug/t3
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            image: x86_64-musl
+          - target: aarch64-unknown-linux-musl
+            image: aarch64-musl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static binary
+        run: |
+          docker run --rm \
+            -v "$PWD":/home/rust/src:z \
+            -w /home/rust/src \
+            "messense/rust-musl-cross:${{ matrix.image }}" \
+            cargo build --release --target "${{ matrix.target }}"
+      - name: Stage asset
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/t3" "dist/t3-${{ matrix.target }}"
+          chmod 755 "dist/t3-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t3-${{ matrix.target }}
+          path: dist/t3-${{ matrix.target }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum t3-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: t1.73code ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/t3-x86_64-unknown-linux-musl
+            dist/t3-aarch64-unknown-linux-musl
+            dist/SHA256SUMS
