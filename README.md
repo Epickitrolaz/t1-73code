@@ -2,6 +2,9 @@
 
 # t1.73code
 
+[![ci](https://github.com/Epickitrolaz/t1-73code/actions/workflows/ci.yml/badge.svg)](https://github.com/Epickitrolaz/t1-73code/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/Epickitrolaz/t1-73code)](https://github.com/Epickitrolaz/t1-73code/releases)
+
 An unofficial, from-scratch **Rust reimplementation of the T3 Code environment server**, designed to fit a **Raspberry Pi Zero 2 W** (512 MiB RAM, ~250 MiB taken by the OS).
 
 It keeps the important parts of T3 Code — the `t3` CLI, pairing/remote access, a threaded agent control plane, the HTTP/WebSocket API, an MCP endpoint, and connections to Codex, Claude Code, Google Antigravity, Pi, and any ACP agent — and throws away the parts a 100 MiB budget cannot afford (SQLite, Effect RPC schema codegen, Electron, headless Chromium, the hosted relay).
