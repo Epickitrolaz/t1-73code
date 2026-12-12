@@ -16,7 +16,7 @@ It keeps the important parts of T3 Code — the `t3` CLI, pairing/remote access,
 | --- | ---: | --- |
 | Raspberry Pi OS + base services | ~250 MiB | outside our control |
 | One agent harness (Node) | ~150 MiB | left to the harness; heap capped |
-| **t1.73code server** | **≤ 100 MiB** | **~12–20 MiB RSS** (musl static build) |
+| **t1.73code server** | **≤ 100 MiB** | **~2.5 MiB RSS idle** (measured, musl static build) |
 | Headroom / page cache | remainder | |
 
 Design choices that keep the server small:
@@ -25,7 +25,7 @@ Design choices that keep the server small:
 * **No database.** State is a single JSON file (`userdata/state.json`), written atomically.
 * **No background daemons per provider.** Codex and Claude run as one-shot `print`-mode processes that exit between turns. Pi exits after each RPC turn. Only Antigravity/other ACP agents are long-lived, and only while a turn runs.
 * **Small runtime.** One tokio worker thread on <900 MiB hosts, 192 KiB stacks, four blocking threads.
-* **Hard ceilings.** The systemd unit caps the whole service cgroup (server + one harness) at `MemoryHigh=320M` / `MemoryMax=450M`, while the server process itself stays around 12–20 MiB. Node CLIs get `NODE_OPTIONS=--max-old-space-size=64`, and `childMemoryLimitMb` optionally applies `RLIMIT_AS` to non-Node agents.
+* **Hard ceilings.** The systemd unit caps the whole service cgroup (server + one harness) at `MemoryHigh=320M` / `MemoryMax=450M`, while the server process itself measured **2.5 MiB RSS** idle on the release build. Node CLIs get `NODE_OPTIONS=--max-old-space-size=64`, and `childMemoryLimitMb` optionally applies `RLIMIT_AS` to non-Node agents.
 * **One concurrent turn by default.** A second turn is rejected instead of swapping the Pi to death.
 * **Streaming, not buffering.** Output is forwarded over WebSocket as it arrives; only the final assistant message and a bounded event tail are persisted.
 
