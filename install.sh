@@ -102,7 +102,7 @@ case ":$PATH:" in
   *)
     echo
     echo "NOTE: $BIN_DIR is not on PATH. Add this to ~/.profile:"
-    echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+    echo "  export PATH=\"$BIN_DIR:\$PATH\""
     ;;
 esac
 
