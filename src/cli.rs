@@ -611,24 +611,48 @@ async fn run_pair(config: Config, args: PairArgs) -> Result<()> {
     } else {
         args.scope.clone()
     };
+    let environment_id = store.state.environment_id.clone();
     let (_session, token) = store.add_session("pair", scopes);
     store.save()?;
-    let host = if args.tailscale {
-        local_ip().unwrap_or_else(|| "127.0.0.1".into())
-    } else if config.lan || config.host == "0.0.0.0" {
-        local_ip().unwrap_or_else(|| "127.0.0.1".into())
+    // Prefer the active public tunnel: that is the route a phone or another
+    // PC can actually reach. --tailscale always means the local tailnet URL.
+    let tunnel = if args.tailscale {
+        None
     } else {
-        "127.0.0.1".into()
+        store
+            .state
+            .tunnel
+            .clone()
+            .filter(|t| !t.url.trim().is_empty())
     };
-    let url = format!("http://{host}:{}/?token={}", config.port, token);
+    let (scheme, host, port, public_url) = if let Some(tunnel) = &tunnel {
+        (
+            "https",
+            crate::util::host_from_url(&tunnel.url).unwrap_or_else(|| "127.0.0.1".into()),
+            443u16,
+            Some(tunnel.url.trim_end_matches('/').to_string()),
+        )
+    } else {
+        let host = if args.tailscale || config.lan || config.host == "0.0.0.0" {
+            local_ip().unwrap_or_else(|| "127.0.0.1".into())
+        } else {
+            "127.0.0.1".into()
+        };
+        ("http", host, config.port, None)
+    };
+    let url = if port == 443 {
+        format!("{scheme}://{host}/?token={token}")
+    } else {
+        format!("{scheme}://{host}:{port}/?token={token}")
+    };
+    if let Some(public) = &public_url {
+        println!("Tunnel: {public}");
+    }
     println!("Pairing URL:");
     println!("{url}");
     println!();
-    println!("Desktop deep link:");
-    println!(
-        "t3code://pair?host={host}&port={}&token={}&environmentId={}",
-        config.port, token, store.state.environment_id
-    );
+    println!("Desktop/mobile deep link:");
+    println!("t3code://pair?host={host}&port={port}&token={token}&environmentId={environment_id}");
     println!();
     println!(
         "Share this URL like a password. Sessions are stored in {}.",

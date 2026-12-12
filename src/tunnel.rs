@@ -17,6 +17,13 @@ use tokio::process::Command;
 
 pub async fn run(state: Arc<AppState>) -> Result<()> {
     let port = state.config.port;
+    let provider = if std::env::var("T3CODE_TUNNEL_CMD").is_ok() {
+        "custom"
+    } else {
+        "cloudflared"
+    };
+    // cloudflared's banner mentions its terms URL before the real tunnel URL.
+    let try_only = provider == "cloudflared";
     let mut child = if let Ok(custom) = std::env::var("T3CODE_TUNNEL_CMD") {
         if custom.trim().is_empty() {
             anyhow::bail!("T3CODE_TUNNEL_CMD is empty");
@@ -60,7 +67,7 @@ pub async fn run(state: Arc<AppState>) -> Result<()> {
                     let mut lines = BufReader::new(out).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
                         tracing::debug!(target: "tunnel", "[{label}] {line}");
-                        if let Some(url) = extract_url(&line) {
+                        if let Some(url) = extract_url(&line, try_only) {
                             let _ = url_tx.send(url);
                         }
                     }
@@ -69,7 +76,7 @@ pub async fn run(state: Arc<AppState>) -> Result<()> {
                     let mut lines = BufReader::new(err).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
                         tracing::debug!(target: "tunnel", "[{label}] {line}");
-                        if let Some(url) = extract_url(&line) {
+                        if let Some(url) = extract_url(&line, try_only) {
                             let _ = url_tx.send(url);
                         }
                     }
@@ -85,22 +92,25 @@ pub async fn run(state: Arc<AppState>) -> Result<()> {
 
     match url {
         Some(url) => {
+            let (environment_id, _, _, _) = state.credentials().await;
             let pair_token = {
                 let mut store = state.store.lock().await;
                 let (_session, token) = store.add_session("tunnel", vec!["*".into()]);
                 let _ = store.save();
                 token
             };
+            let host = crate::util::host_from_url(&url).unwrap_or_else(|| "127.0.0.1".into());
             println!("Tunnel ready: {url}");
-            println!("Pair URL: {url}/?token={pair_token}");
+            println!("Pair URL:     {url}/?token={pair_token}");
+            println!();
+            println!("Open this on your PC or phone:");
+            println!(
+                "t3code://pair?host={host}&port=443&token={pair_token}&environmentId={environment_id}"
+            );
             let mut store = state.store.lock().await;
             store.set_tunnel(Some(TunnelState {
                 url: url.clone(),
-                provider: if std::env::var("T3CODE_TUNNEL_CMD").is_ok() {
-                    "custom".into()
-                } else {
-                    "cloudflared".into()
-                },
+                provider: provider.to_string(),
                 started_at: now_secs(),
             }));
             let _ = store.save();
@@ -134,13 +144,64 @@ enum StreamKind {
     Err(tokio::process::ChildStderr),
 }
 
-fn extract_url(line: &str) -> Option<String> {
-    for token in line.split_whitespace() {
-        let token =
-            token.trim_matches(|c: char| c == '"' || c == '\'' || c == ',' || c == ')' || c == '(');
-        if token.starts_with("https://") && token.len() > 12 {
-            return Some(token.trim_end_matches('/').to_string());
+fn extract_url(line: &str, try_only: bool) -> Option<String> {
+    for (idx, _) in line.match_indices("https://") {
+        let rest = &line[idx..];
+        let end = rest
+            .find(|c: char| {
+                c.is_whitespace()
+                    || matches!(
+                        c,
+                        '"' | '\'' | '│' | '|' | '<' | '>' | ')' | '(' | ',' | '`'
+                    )
+            })
+            .unwrap_or(rest.len());
+        let url = rest[..end].trim_end_matches('/');
+        if url.len() <= "https://".len() + 2 {
+            continue;
+        }
+        let Some(host) = crate::util::host_from_url(url) else {
+            continue;
+        };
+        if try_only {
+            if host.ends_with(".trycloudflare.com") {
+                return Some(url.to_string());
+            }
+        } else if host != "www.cloudflare.com"
+            && host != "cloudflare.com"
+            && !url.contains("/website-terms")
+        {
+            return Some(url.to_string());
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_cloudflared_terms_banner() {
+        let line = "Terms of Use (https://www.cloudflare.com/website-terms/), and";
+        assert_eq!(extract_url(line, true), None);
+    }
+
+    #[test]
+    fn finds_quick_tunnel_url_in_box() {
+        let line = "2026 INF |  https://radio-lanka-ours-leave.trycloudflare.com   |";
+        assert_eq!(
+            extract_url(line, true).as_deref(),
+            Some("https://radio-lanka-ours-leave.trycloudflare.com")
+        );
+    }
+
+    #[test]
+    fn custom_tunnel_accepts_other_hosts() {
+        let line = "forwarding https://my-tunnel.example.net";
+        assert_eq!(
+            extract_url(line, false).as_deref(),
+            Some("https://my-tunnel.example.net")
+        );
+    }
 }

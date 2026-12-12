@@ -201,7 +201,9 @@ t3 up --connect --yes   # background service + tunnel
 t3 status               # prints the saved public URL
 ```
 
-`t3 connect` downloads Cloudflare’s official static binary into `<base-dir>/tools/cloudflared`, verifies the pinned SHA-256, and reuses it. The download is ~38–40 MB on disk and uses roughly 25 MB RSS while the tunnel is open. Override with `T3_CLOUDFLARED_BIN` or `T3_CLOUDFLARED_URL` (+ `T3_CLOUDFLARED_SHA256`). Alternatively, any program that prints an `https://` URL works:
+`t3 connect` prints the public Pair URL plus a `t3code://pair?...` deep link that uses the tunnel hostname. Open the Pair URL in any browser, or the deep link in the desktop/mobile app. `t3 pair` automatically prefers the active tunnel over the LAN address.
+
+It downloads Cloudflare’s official static binary into `<base-dir>/tools/cloudflared`, verifies the pinned SHA-256, and reuses it. The download is ~38–40 MB on disk and uses roughly 25 MB RSS while the tunnel is open. Override with `T3_CLOUDFLARED_BIN` or `T3_CLOUDFLARED_URL` (+ `T3_CLOUDFLARED_SHA256`). Alternatively, any program that prints an `https://` URL works:
 
 ```sh
 T3CODE_TUNNEL_CMD='ssh -R 80:localhost:7844 serveo.net' t3 connect

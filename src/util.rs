@@ -215,6 +215,21 @@ pub fn apply_rlimit_as_mb(mb: u64) {
     }
 }
 
+/// Extract the hostname from an http(s) URL without pulling in a URL crate.
+pub fn host_from_url(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host_port.split(':').next().unwrap_or(host_port);
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
 pub fn local_ip() -> Option<String> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("8.8.8.8:80").ok()?;
@@ -287,6 +302,19 @@ mod tests {
         assert_eq!(human_bytes(512), "512 B");
         assert_eq!(human_bytes(1024), "1.0 KiB");
         assert_eq!(human_bytes(3 * 1024 * 1024), "3.0 MiB");
+    }
+
+    #[test]
+    fn host_from_url_handles_tunnels() {
+        assert_eq!(
+            host_from_url("https://radio-lanka-ours-leave.trycloudflare.com/"),
+            Some("radio-lanka-ours-leave.trycloudflare.com".into())
+        );
+        assert_eq!(
+            host_from_url("http://127.0.0.1:7844/?token=x"),
+            Some("127.0.0.1".into())
+        );
+        assert_eq!(host_from_url("not a url"), None);
     }
 
     #[test]
